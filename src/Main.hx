@@ -8,14 +8,18 @@ import facade.DBFacade;
 import mods.api.Context;
 import mods.api.Mod;
 import mods.api.dungeon.Floor;
+import mods.api.settings.Flag;
 import openfl.display.MovieClip;
 import openfl.display.Sprite;
+import openfl.ui.Keyboard;
+import stateMachine.mainStateMachine.RunState;
 import town.HomeState;
 
 /**
  * Ultimate Records: a board in town with each hero's floor on each Ultimate Rampage map, this week
  * (the game's own weekly scores) and ever (kept by this mod from its runs), and the last runs. It
- * opens from a round button under the options button of the town's home screen.
+ * opens from a round button under the options button of the town's home screen, and in dungeons too
+ * unless the Dungeon button setting is off.
  */
 class Main extends Mod {
 	/** The Ultimate Rampage maps' constants all start so. */
@@ -33,7 +37,6 @@ class Main extends Mod {
 	/** The town screens' layer. */
 	static inline final TOWN_LAYER = 50;
 
-	static inline final KEY_ESCAPE:UInt = 27;
 
 	var ctx:Context;
 
@@ -51,28 +54,42 @@ class Main extends Mod {
 
 	var atHome:Bool = false;
 
+	var inRun:Bool = false;
+
+	/** Off: no button in dungeons, only in town. */
+	var dungeonButton:Flag;
+
 	override public function init(ctx:Context):Void {
 		this.ctx = ctx;
+		dungeonButton = ctx.settings.flag("dungeon_button", "Dungeon button", "Show the board's button in dungeons too.", true);
+		dungeonButton.onChange(function(on) {
+			if (!inRun)
+				return;
+			if (on)
+				showButton();
+			else {
+				closeBoard();
+				hideButton();
+			}
+		});
+		// U opens or closes the board wherever its button shows; the player can rebind it under CONTROLS.
+		ctx.keys.action("board", "Records board", "Opens or closes the records board.", Keyboard.U).onPress(function() {
+			if (board != null)
+				closeBoard();
+			else if (buttonClip != null)
+				openBoard();
+		});
 		store = new RecStore(ctx.data, ctx.log);
 		ctx.onFloorEnter(floorEntered);
 		ctx.onTownEnter(store.finish);
 		ctx.core.onStateEnter(stateEntered);
 		ctx.core.onStateExit(stateExited);
-		ctx.onKeyDown(keyDown);
-	}
-
-	/** Escape closes the board, and the town does not see it. */
-	function keyDown(key:UInt):Bool {
-		if (key != KEY_ESCAPE || board == null)
-			return false;
-		closeBoard();
-		return true;
 	}
 
 	override public function ready(ctx:Context):Void {
 		facade = ctx.core.facade;
 		art = new RecArt(facade, function() {
-			if (atHome)
+			if (atHome || (inRun && dungeonButton.value))
 				showButton();
 		});
 	}
@@ -97,16 +114,24 @@ class Main extends Mod {
 	}
 
 	function stateEntered(machine:StateMachine, state:State):Void {
-		if (Std.isOfType(state, HomeState)) {
-			atHome = true;
+		var home = Std.isOfType(state, HomeState);
+		if (!home && !Std.isOfType(state, RunState))
+			return;
+		// Going from home straight into a run (party, matchmaking) does not exit the home screen: drop its
+		// button and board here, or the old button stays and the next town's art covers it.
+		closeBoard(true);
+		hideButton();
+		atHome = home;
+		inRun = !home;
+		if (home || dungeonButton.value)
 			showButton();
-		}
 	}
 
 	function stateExited(machine:StateMachine, state:State):Void {
-		if (Std.isOfType(state, HomeState)) {
+		if (Std.isOfType(state, HomeState) || Std.isOfType(state, RunState)) {
 			atHome = false;
-			closeBoard();
+			inRun = false;
+			closeBoard(true);
 			hideButton();
 		}
 	}
@@ -151,8 +176,9 @@ class Main extends Mod {
 		board = new RecPopup(facade, art, store, account.inventory.heroes, function() board = null);
 	}
 
-	function closeBoard():Void {
+	/** `leaving`: the town or the dungeon is ending (see `RecPopup.close`). */
+	function closeBoard(leaving:Bool = false):Void {
 		if (board != null)
-			board.close();
+			board.close(leaving);
 	}
 }

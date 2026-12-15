@@ -5,7 +5,11 @@ import brain.assetRepository.SwfAsset;
 import brain.uI.UIObject;
 import facade.DBFacade;
 import gameMasterDictionary.GMSkin;
+import openfl.display.Bitmap;
+import openfl.display.BitmapData;
 import openfl.display.DisplayObject;
+import openfl.display.PixelSnapping;
+import openfl.geom.Matrix;
 import openfl.display.DisplayObjectContainer;
 import openfl.display.MovieClip;
 import openfl.display.Sprite;
@@ -25,6 +29,15 @@ class RecArt {
 	static inline final ITEMS_SWF = "Resources/Art2D/Icons/Items/db_icons_items.swf";
 
 	static inline final CHEST = "db_items_chests_legendary";
+
+	static inline final GEMS = "db_items_gems_small";
+
+	/** The world map, whose map nodes hold the golden trophy of a map cleared. */
+	static inline final MAP_SWF = "Resources/Art2D/UI/db_UI_map.swf";
+
+	static inline final WORLD_MAP = "Map_2_1";
+
+	static inline final CUP_PIXELS = 64;
 
 	/** The chest's own size in its symbol, around the symbol's origin. */
 	static inline final CHEST_BOX = 104.0;
@@ -50,6 +63,9 @@ class RecArt {
 
 	var items:Null<SwfAsset>;
 
+	/** The world map's trophy, drawn once; null until the map's swf is in, or if it has none. */
+	var cup:Null<BitmapData>;
+
 	/** Runs `loaded` once the town art and the chest are in. */
 	public function new(facade:DBFacade, loaded:Void->Void) {
 		this.facade = facade;
@@ -72,6 +88,7 @@ class RecArt {
 			if (ready)
 				loaded();
 		});
+		loader.getSwfAsset(DBFacade.buildFullDownloadPath(MAP_SWF), makeCup);
 	}
 
 	function get_ready():Bool {
@@ -150,6 +167,61 @@ class RecArt {
 		}
 	}
 
+	/** The game's small pile of gems, fitted in a `size` square centred on `into`, drawn once into an image. */
+	public function gems(size:Float, into:Sprite):Void {
+		var clip = create(items, GEMS);
+		if (clip == null)
+			return;
+		still(clip);
+		var bounds = clip.getBounds(clip);
+		var scale = size / Math.max(bounds.width, bounds.height);
+		clip.scaleX = clip.scaleY = scale;
+		clip.x = -(bounds.x + bounds.width / 2) * scale;
+		clip.y = -(bounds.y + bounds.height / 2) * scale;
+		into.addChild(clip);
+		into.cacheAsBitmap = true;
+	}
+
+	/** The world map's golden trophy, centred on `into`. */
+	public function trophy(size:Float, into:Sprite):Void {
+		if (cup == null)
+			return;
+		var image = new Bitmap(cup, PixelSnapping.AUTO, true);
+		image.width = image.height = size;
+		image.x = image.y = -size / 2;
+		into.addChild(image);
+	}
+
+	/** The golden trophy of a map node of the world map (its `defeated` clip's last part), drawn once. */
+	function makeCup(map:SwfAsset):Void {
+		var world = create(map, WORLD_MAP);
+		var art = world == null ? null : defeatedTrophy(world, 0);
+		if (art == null)
+			return;
+		var bounds = art.getBounds(art);
+		var scale = CUP_PIXELS / Math.max(bounds.width, bounds.height);
+		cup = new BitmapData(CUP_PIXELS, CUP_PIXELS, true, 0);
+		var matrix = new Matrix();
+		matrix.translate(-(bounds.x + bounds.width / 2), -(bounds.y + bounds.height / 2));
+		matrix.scale(scale, scale);
+		matrix.translate(CUP_PIXELS / 2, CUP_PIXELS / 2);
+		cup.draw(art, matrix, null, null, null, true);
+	}
+
+	static function defeatedTrophy(node:DisplayObject, depth:Int):Null<DisplayObject> {
+		if (!Std.isOfType(node, DisplayObjectContainer) || depth > 6)
+			return null;
+		var box:DisplayObjectContainer = cast node;
+		if (node.name == "defeated" && box.numChildren > 0)
+			return box.getChildAt(box.numChildren - 1);
+		for (i in 0...box.numChildren) {
+			var found = defeatedTrophy(box.getChildAt(i), depth + 1);
+			if (found != null)
+				return found;
+		}
+		return null;
+	}
+
 	/** Stops a clip and every clip in it on their first frame. */
 	static function still(target:DisplayObject):Void {
 		if (Std.isOfType(target, MovieClip))
@@ -203,6 +275,9 @@ class RecArt {
 	}
 
 	public function destroy():Void {
+		if (cup != null)
+			cup.dispose();
+		cup = null;
 		loader.destroy();
 	}
 }

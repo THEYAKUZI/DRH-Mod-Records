@@ -9,6 +9,8 @@ import openfl.display.DisplayObject;
 import openfl.display.MovieClip;
 import openfl.display.Sprite;
 import openfl.events.Event;
+import openfl.events.KeyboardEvent;
+import openfl.events.MouseEvent;
 import openfl.geom.Point;
 import openfl.geom.Rectangle;
 import openfl.text.TextField;
@@ -36,6 +38,21 @@ class RecPopup {
 
 	/** The menu layer that gives Escape to the board. */
 	static inline final NAV_LAYER = "ULTIMATE_RECORDS";
+
+	static inline final ESCAPE = 27;
+
+	/** Ahead of the game's own key listeners, so Esc never reaches its menu while the board is open. */
+	static inline final ESC_PRIORITY = 1000;
+
+	/** The floors that give something in an Ultimate Rampage run, shown under the first tab. */
+	static inline final GEM_FLOOR = 20;
+
+	static inline final GEMS = 25;
+
+	static inline final TROPHY_FLOOR = 25;
+
+	/** An Ultimate Rampage map's last floor. */
+	static inline final MAX_FLOOR = 55;
 
 	static inline final MARGIN = 36.0;
 
@@ -89,6 +106,14 @@ class RecPopup {
 
 	var open:Bool = true;
 
+	/** The game's menu layers under the board when it opened. */
+	var below:Array<String> = [];
+
+	/** Kept in fields, so the very same listeners are removed when the board closes. */
+	var resizeListener:Event->Void;
+
+	var escListener:KeyboardEvent->Void;
+
 	/** The board's own art (frame, banner, cross, tabs), which the window is fitted to. */
 	var artBounds:Rectangle;
 
@@ -119,20 +144,59 @@ class RecPopup {
 		frame.scaleX = frame.scaleY = SCALE;
 		holder = new Sprite();
 		holder.addChild(frame);
+		// A press on the board stops here: in a dungeon the game would also take it as a click to walk or attack.
+		for (type in [MouseEvent.MOUSE_DOWN, MouseEvent.RIGHT_MOUSE_DOWN, MouseEvent.MIDDLE_MOUSE_DOWN])
+			holder.addEventListener(type, keepPress);
 		// As the game's popups: a curtain over the town, the board centred over it, Escape to close.
 		facade.sceneGraphManager.showPopupCurtain();
 		facade.sceneGraphManager.addChild(holder, POPUP_LAYER);
-		facade.stageRef.addEventListener(Event.RESIZE, resize);
+		resizeListener = resize;
+		escListener = onEsc;
+		facade.stageRef.addEventListener(Event.RESIZE, resizeListener);
+		// Esc is the board's own while it is open: before the game's listeners, so it never opens the game's menu.
+		facade.stageRef.addEventListener(KeyboardEvent.KEY_DOWN, escListener, true, ESC_PRIORITY);
+		facade.stageRef.addEventListener(KeyboardEvent.KEY_DOWN, escListener, false, ESC_PRIORITY);
+		below = layers();
 		facade.menuNavigationController.pushNewLayer(NAV_LAYER, close, closeButton);
 		show(0);
 	}
 
-	public function close():Void {
+	static function keepPress(event:MouseEvent):Void
+		event.stopPropagation();
+
+	function onEsc(event:KeyboardEvent):Void {
+		if (event.keyCode != ESCAPE)
+			return;
+		event.stopImmediatePropagation();
+		event.preventDefault();
+		close();
+	}
+
+	/** The game's menu layers now, bottom first. */
+	function layers():Array<String> {
+		return [for (layer in facade.menuNavigationController.getAllCurrentLayers().split(", ")) if (layer != "") layer];
+	}
+
+	/**
+	 * Closes the board. `leaving`: the town or the dungeon is ending. The game then takes its own menu layers
+	 * away, but cannot while the board's layer is on top of them; left behind, they keep a controller in its
+	 * menu mode (the stick no longer moves the hero). So the layers that were under the board go with it.
+	 */
+	public function close(leaving:Bool = false):Void {
 		if (!open)
 			return;
 		open = false;
-		facade.stageRef.removeEventListener(Event.RESIZE, resize);
-		facade.menuNavigationController.popLayer(NAV_LAYER);
+		for (type in [MouseEvent.MOUSE_DOWN, MouseEvent.RIGHT_MOUSE_DOWN, MouseEvent.MIDDLE_MOUSE_DOWN])
+			holder.removeEventListener(type, keepPress);
+		facade.stageRef.removeEventListener(KeyboardEvent.KEY_DOWN, escListener, true);
+		facade.stageRef.removeEventListener(KeyboardEvent.KEY_DOWN, escListener, false);
+		facade.stageRef.removeEventListener(Event.RESIZE, resizeListener);
+		// Removed wherever it is: when a floor ends with the board open, the game's summary sits on top of it.
+		facade.menuNavigationController.removeLayer(NAV_LAYER);
+		if (leaving)
+			for (layer in below)
+				if (layers().indexOf(layer) >= 0)
+					facade.menuNavigationController.removeLayer(layer);
 		facade.sceneGraphManager.removeChild(holder);
 		facade.sceneGraphManager.removePopupCurtain();
 		closeButton.destroy();
@@ -260,8 +324,38 @@ class RecPopup {
 		}
 		footer(bottom, "LEGENDARY", counts, true);
 		note(bottom + ROW + 6,
-			played ? "LEGENDARY CHEST ON FLOOR " + RecData.LEGENDARY_FLOOR + ", ONCE A WEEK PER HERO AND MAP" : "NO ULTIMATE RAMPAGE FLOOR THIS WEEK YET",
-			weekLeft());
+			played ? "LEGENDARY CHESTS AND GEMS: ONCE PER WEEK PER HERO AND MAP, CLAIMABLE AGAIN WITH EACH NEW ASCENSION IN THE SAME WEEK." : "NO ULTIMATE RAMPAGE FLOOR THIS WEEK YET",
+			"");
+		// The countdown on the line under it, at its right, so the long line above keeps its whole width.
+		rewards(bottom + ROW + 26);
+		note(bottom + ROW + 26, "", weekLeft());
+	}
+
+	/** What a run gives once each floor is cleared: the legendary chest, the gems and the trophy, with their art. */
+	function rewards(y:Float):Void {
+		var x = CX - W / 2 + MARGIN + 8;
+		var icon = new Sprite();
+		art.chest(SMALL_CHEST, icon, true, false);
+		x = reward(icon, "LEGENDARY CHEST: FINISH FLOOR " + RecData.LEGENDARY_FLOOR, x, y);
+		icon = new Sprite();
+		art.gems(SMALL_CHEST, icon);
+		x = reward(icon, GEMS + " GEMS: FINISH FLOOR " + GEM_FLOOR, x, y);
+		icon = new Sprite();
+		art.trophy(SMALL_CHEST - 2, icon);
+		reward(icon, "TROPHY: FINISH FLOOR " + TROPHY_FLOOR, x, y);
+	}
+
+	/** An icon and its text at `x`; returns where the next one starts. */
+	function reward(icon:Sprite, text:String, x:Float, y:Float):Float {
+		icon.x = x + SMALL_CHEST / 2;
+		icon.y = y + 8;
+		body.addChild(icon);
+		var label = art.text(false, 10, DIM, 240, TextFormatAlign.LEFT);
+		label.text = text;
+		label.x = x + SMALL_CHEST + 4;
+		label.y = y;
+		texts.addChild(label);
+		return label.x + label.textWidth + 28;
 	}
 
 	/** The deepest floor ever: this mod's records, and this week's from the server. */
@@ -281,7 +375,7 @@ class RecPopup {
 		}
 		var bottom = grid(top, floors, false);
 		footer(bottom, "DEEPEST", deepest, false);
-		note(bottom + ROW + 6, "COUNTS THIS WEEK AND EVERY RUN SINCE THIS MOD WAS INSTALLED", "");
+		note(bottom + ROW + 6, "COUNTS THIS WEEK AND EVERY RUN SINCE THIS MOD WAS INSTALLED. MAX POSSIBLE FLOOR IS " + MAX_FLOOR, "");
 	}
 
 	/** The week's score of each hero on each map, by column then row: -1 for a hero the account has not got. */
@@ -398,11 +492,13 @@ class RecPopup {
 	/** A line under the table: an explanation on the left, something to watch on the right. */
 	function note(y:Float, left:String, right:String):Void {
 		var width = W - 2 * MARGIN;
-		var text = art.text(false, 10, DIM, width, TextFormatAlign.LEFT);
-		text.text = left;
-		text.x = CX - W / 2 + MARGIN + 8;
-		text.y = y;
-		texts.addChild(text);
+		if (left != "") {
+			var text = art.text(false, 10, DIM, width, TextFormatAlign.LEFT);
+			text.text = left;
+			text.x = CX - W / 2 + MARGIN + 8;
+			text.y = y;
+			texts.addChild(text);
+		}
 		if (right == "")
 			return;
 		var watch = art.text(true, 11, GOLD, width, TextFormatAlign.RIGHT);

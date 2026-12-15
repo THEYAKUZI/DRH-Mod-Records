@@ -5,7 +5,7 @@ A mod for [Dungeon Rampage Haxe](https://github.com/Tutez64/Dungeon-Rampage-Haxe
 <!-- drh:show -->
 See at a glance how deep each of your heroes got on each Ultimate Rampage map, and where you still need a legendary chest this week. Handy to pick who plays which hero before a duo or trio run.
 
-Open it from the **round chest button** under the options button, on the town's home screen.
+Open it from the **round chest button** under the options button, on the town's home screen and in dungeons (setting **Dungeon button**, on by default, to keep it in town only), or with the **U** key (rebind it under CONTROLS).
 
 - **This week:** each hero's floor on each map, as the game's server counts it for the week. A chest next to a floor is the map's legendary chest: bright once earned (floor 15 cleared), grey while still to get. The bottom row counts each hero's legendary chests, and the countdown shows when the week starts over.
 - **Best ever:** the deepest floor each hero reached on each map, kept by this mod from the runs you play with it, plus this week's.
