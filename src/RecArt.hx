@@ -3,18 +3,24 @@ package mods.ultimate_records;
 import brain.assetRepository.AssetLoadingComponent;
 import brain.assetRepository.SwfAsset;
 import brain.uI.UIObject;
+import brain.utils.ColorMatrix;
 import facade.DBFacade;
+import facade.GameMasterLocale;
+import gameMasterDictionary.GMDungeonModifier;
+import gameMasterDictionary.GMNpc;
+import gameMasterDictionary.GMOffer;
 import gameMasterDictionary.GMSkin;
+import gameMasterDictionary.GMStackable;
 import openfl.display.Bitmap;
 import openfl.display.BitmapData;
 import openfl.display.DisplayObject;
-import openfl.display.PixelSnapping;
-import openfl.geom.Matrix;
 import openfl.display.DisplayObjectContainer;
 import openfl.display.MovieClip;
+import openfl.display.PixelSnapping;
 import openfl.display.Sprite;
 import openfl.filters.ColorMatrixFilter;
 import openfl.filters.GlowFilter;
+import openfl.geom.Matrix;
 import openfl.text.TextField;
 import openfl.text.TextFormat;
 import openfl.text.TextFormatAlign;
@@ -39,6 +45,9 @@ class RecArt {
 
 	static inline final CUP_PIXELS = 64;
 
+	/** The shop's panel for a tab bought out, in the town swf: its orange crown marks an Ultimate Rampage map's last floor. */
+	static inline final CROWN_PANEL = "shop_offer_inventory_empty";
+
 	/** The chest's own size in its symbol, around the symbol's origin. */
 	static inline final CHEST_BOX = 104.0;
 
@@ -53,6 +62,9 @@ class RecArt {
 
 	var loader:AssetLoadingComponent;
 
+	/** The game art of RECENT RUNS' loadouts and kill switches: only while a board shows it. */
+	var iconLoader:Null<AssetLoadingComponent>;
+
 	var town:Null<SwfAsset>;
 
 	var titleFont:String = "_sans";
@@ -66,9 +78,16 @@ class RecArt {
 	/** The world map's trophy, drawn once; null until the map's swf is in, or if it has none. */
 	var cup:Null<BitmapData>;
 
+	/** The mod's own pictures of the maps, by RecData.MAPS' order; only while a board shows them. */
+	var mapPictures:Null<Array<Null<BitmapData>>>;
+
+	/** The mod's Resources folder. */
+	var resources:String;
+
 	/** Runs `loaded` once the town art and the chest are in. */
-	public function new(facade:DBFacade, loaded:Void->Void) {
+	public function new(facade:DBFacade, resources:String, loaded:Void->Void) {
 		this.facade = facade;
+		this.resources = resources;
 		loader = new AssetLoadingComponent(facade);
 		loader.getSwfAsset(DBFacade.buildFullDownloadPath(TOWN_SWF), function(asset:SwfAsset) {
 			var sample = create(asset, "popup");
@@ -100,6 +119,11 @@ class RecArt {
 		return create(town, "popup");
 	}
 
+	/** The game's page switcher (the shop's): `page_left` and `page_right`, each with up, over and disabled looks. */
+	public function pager():MovieClip {
+		return create(town, "pagination_fm");
+	}
+
 	/** The round button of the town's options. */
 	public function roundButton():MovieClip {
 		return create(town, "options_panel_button");
@@ -108,6 +132,14 @@ class RecArt {
 	/** The game's prompt button, used for the tabs. */
 	public function tab():MovieClip {
 		return create(town, "UI_prompt_button_extended");
+	}
+
+	/** Turns the green prompt button red, for closing. */
+	public static function red():ColorMatrixFilter {
+		var matrix = new ColorMatrix();
+		matrix.adjustHue(-115);
+		matrix.adjustSaturation(1.5);
+		return matrix.filter;
 	}
 
 	public static function field(clip:MovieClip, name:String):Null<TextField> {
@@ -224,13 +256,110 @@ class RecArt {
 
 	/** Stops a clip and every clip in it on their first frame. */
 	static function still(target:DisplayObject):Void {
-		if (Std.isOfType(target, MovieClip))
-			(cast target : MovieClip).gotoAndStop(1);
+		if (Std.isOfType(target, MovieClip)) {
+			var clip:MovieClip = cast target;
+			clip.gotoAndStop(1);
+		}
 		if (Std.isOfType(target, DisplayObjectContainer)) {
 			var box:DisplayObjectContainer = cast target;
 			for (i in 0...box.numChildren)
 				still(box.getChildAt(i));
 		}
+	}
+
+	/**
+	 * The shop's orange crown (its "nothing here, you bought it all" panel), for an Ultimate Rampage map's
+	 * last floor, in a `size` square centred on `into`, drawn once into a cached image. The crown has no
+	 * symbol of its own: it is the panel's one part that is neither its art (`bg`, `ribbon`) nor a text.
+	 */
+	public function crown(size:Float, into:Sprite):Void {
+		var panel = create(town, CROWN_PANEL);
+		if (panel == null)
+			return;
+		var art:Null<DisplayObject> = null;
+		for (i in 0...panel.numChildren) {
+			var child = panel.getChildAt(i);
+			if (!Std.isOfType(child, TextField) && child.name != "bg" && child.name != "ribbon")
+				art = child;
+		}
+		if (art == null)
+			return;
+		panel.removeChild(art);
+		fit(art, size);
+		into.addChild(art);
+		into.cacheAsBitmap = true;
+	}
+
+	/** Scales `art` to fill a `size` square, centred on its parent's origin, whatever the symbol's own origin. */
+	static function fit(art:DisplayObject, size:Float):Void {
+		art.x = art.y = 0;
+		art.scaleX = art.scaleY = 1;
+		var bounds = art.getBounds(art);
+		if (bounds.width <= 0 || bounds.height <= 0)
+			return;
+		var scale = size / Math.max(bounds.width, bounds.height);
+		art.scaleX = art.scaleY = scale;
+		art.x = -(bounds.x + bounds.width / 2) * scale;
+		art.y = -(bounds.y + bounds.height / 2) * scale;
+	}
+
+	/**
+	 * Game text, as the floor shows it on hover, by `kind` (0 a pet, 1 a consumable, 2 a kill switch):
+	 * [name, description, its icon's swf, its icon's symbol]; null when the game does not know the id.
+	 */
+	public function itemInfo(id:Int, kind:Int):Null<Array<String>> {
+		var gm = facade.gameMaster;
+		if (gm == null)
+			return null;
+		if (kind == 0) {
+			var npc:GMNpc = cast gm.npcById.itemFor(id);
+			if (npc == null)
+				return null;
+			return [
+				GameMasterLocale.getGameMasterSubString("PET_NAME", npc.Constant),
+				GameMasterLocale.getGameMasterSubString("PET_DESCRIPTION", npc.Constant),
+				npc.IconSwfFilepath,
+				npc.IconName
+			];
+		}
+		if (kind == 2) {
+			var modifier:GMDungeonModifier = cast gm.dungeonModifierById.itemFor(id);
+			if (modifier == null)
+				return null;
+			return [
+				GameMasterLocale.getGameMasterSubString("DUNGEON_MODIFIER_NAME", modifier.Constant),
+				GameMasterLocale.getGameMasterSubString("DUNGEON_MODIFIER_DESCRIPTION", modifier.Constant),
+				modifier.IconFilepath,
+				modifier.IconName
+			];
+		}
+		var stack:GMStackable = cast gm.stackableById.itemFor(id);
+		if (stack == null)
+			return null;
+		return [
+			GameMasterLocale.getGameMasterSubString("STACKABLE_NAME", stack.Constant),
+			GameMasterLocale.getGameMasterSubString("STACKABLE_DESCRIPTION", stack.Constant),
+			stack.UISwfFilepath,
+			stack.IconName
+		];
+	}
+
+	/**
+	 * A symbol of a game swf (loaded once, the loader keeps it), still, in a `size` square centred on `into`.
+	 */
+	public function gameIcon(swf:String, symbol:String, size:Float, into:Sprite):Void {
+		if (swf == null || swf == "" || symbol == null || symbol == "")
+			return;
+		if (iconLoader == null)
+			iconLoader = new AssetLoadingComponent(facade);
+		iconLoader.getSwfAsset(DBFacade.buildFullDownloadPath(swf), function(asset:SwfAsset) {
+			var clip = create(asset, symbol);
+			if (clip == null)
+				return;
+			still(clip);
+			fit(clip, size);
+			into.addChild(clip);
+		});
 	}
 
 	/** A hero's round icon: its skin's, else its default skin's. */
@@ -246,6 +375,16 @@ class RecArt {
 			icon(skin.UISwfFilepath, skin.IconName, size, into);
 	}
 
+	/** What the shop asks for a hero, such as "500 GEMS", from its offer; "" when it sells none. */
+	public function heroPrice(heroId:Int):String {
+		for (offer in facade.gameMaster.Offers) {
+			var o:GMOffer = offer;
+			if (o.Details != null && o.Details.length > 0 && (o.Details[0].HeroId : Int) == heroId)
+				return o.mPrice + " " + (o.CurrencyType == null || o.CurrencyType == "PREMIUM" ? "GEMS" : o.CurrencyType.toUpperCase());
+		}
+		return "";
+	}
+
 	/** Greys out art, as for what is not there yet. */
 	public static function grey(target:DisplayObject):Void {
 		target.filters = [
@@ -256,7 +395,7 @@ class RecArt {
 				  0,    0,    0, 1, 0
 			])
 		];
-		target.alpha = 0.45;
+		target.alpha = GREYED_ALPHA;
 	}
 
 	function icon(swf:String, name:String, size:Float, into:Sprite):Void {
@@ -274,7 +413,36 @@ class RecArt {
 		return type == null ? null : cast ASCompat.createInstance(type, []);
 	}
 
+	/**
+	 * The picture of an Ultimate Rampage map (`m` in RecData.MAPS), in a `size` square from the top left of
+	 * `into`; false when its file cannot be read. The files are read once per board, let go when it closes.
+	 */
+	public function mapPicture(m:Int, size:Float, into:Sprite):Bool {
+		if (mapPictures == null)
+			mapPictures = [for (map in RecData.MAPS) BitmapData.fromFile(resources + "/maps/" + map + ".png")];
+		var picture = mapPictures[m];
+		if (picture == null)
+			return false;
+		var image = new Bitmap(picture, PixelSnapping.AUTO, true);
+		image.width = image.height = size;
+		into.addChild(image);
+		return true;
+	}
+
+	/** Lets go of the map pictures and the loadout and kill switch art, once the board that showed it closes. */
+	public function releaseIcons():Void {
+		if (mapPictures != null)
+			for (picture in mapPictures)
+				if (picture != null)
+					picture.dispose();
+		mapPictures = null;
+		if (iconLoader != null)
+			iconLoader.destroy();
+		iconLoader = null;
+	}
+
 	public function destroy():Void {
+		releaseIcons();
 		if (cup != null)
 			cup.dispose();
 		cup = null;

@@ -3,23 +3,48 @@
 A mod for [Dungeon Rampage Haxe](https://github.com/Tutez64/Dungeon-Rampage-Haxe): a board of your Ultimate Rampage floors, for every hero on every map.
 
 <!-- drh:show -->
-See at a glance how deep each of your heroes got on each Ultimate Rampage map, and where you still need a legendary chest this week. Handy to pick who plays which hero before a duo or trio run.
+See at a glance how deep each of your heroes got on each Ultimate Rampage map, and what you still need this week. Handy to pick who plays which hero before a duo or trio run.
 
-Open it from the **round chest button** under the options button, on the town's home screen and in dungeons (setting **Dungeon button**, on by default, to keep it in town only), or with the **U** key (rebind it under CONTROLS).
+Open it from the **round chest button** under the options button, on the town's home screen and in dungeons, or with the **U** key. You can change the key under CONTROLS. The setting **Dungeon button** keeps the button in town only.
 
-- **This week:** each hero's floor on each map, as the game's server counts it for the week. A chest next to a floor is the map's legendary chest: bright once earned (floor 15 cleared), grey while still to get. The bottom row counts each hero's legendary chests, and the countdown shows when the week starts over.
-- **Best ever:** the deepest floor each hero reached on each map, kept by this mod from the runs you play with it, plus this week's.
-- **Recent runs:** your last 10 Ultimate Rampage runs: hero, map, deepest floor and when.
+- **This week:** each hero's floor on each map, as the game's server counts it for the week. Colors and icons show the best goal reached, from the legendary chest to the last floor. Separate views show one goal at a time, with a green check where you got it.
+- **Compare:** your week next to a friend's. Your friend presses COPY MINE and sends you the text, and you press PASTE FRIEND. The mod itself sends nothing.
+- **Best ever:** the deepest floor each hero reached on each map, from the runs you play with this mod, plus this week's. Floor 55, the last one, is in yellow.
+- **Recent runs:** your runs of this week and last week, with the time, the weapons, pet and items you took, and the map's kill switches.
 
-The deepest floor of each row is in gold.
+Click a hero or a map to show only that one, and hold **Ctrl** to choose more than one. Double click the board for full screen. **HELP** explains every tab. ORIGINAL shows each tab as the simple board it was before.
 <!-- /drh:show -->
+
+## Changelog
+
+### 0.2.0
+
+- New COMPARE tab, with your week next to a friend's.
+- This Week has colors and icons for each goal, a view for each goal, and counts per hero and map.
+- Recent Runs keeps this week and last week, with the time, loadout and kill switches of each run.
+- Heroes and maps can be chosen to show only those, with Ctrl for more than one.
+- Pictures of the maps, a help page and a full screen size.
+- Heroes not unlocked yet say so, with their price in the shop.
+- ORIGINAL on every tab keeps the board as it was.
+- After closing the board, keys work right away.
+- Last week's runs are no longer lost when the game stops during a run.
+
+### 0.1.6
+
+- The button also shows in dungeons, with a setting to keep it in town only.
+- The U key opens and closes the board, and Esc only closes the board.
+- The town button no longer goes missing after going from home straight into a run.
 
 ## How it works
 
 - **This week** reads the weekly scores the game's server already sends for the world map (`getIIAvatarScoreForNode`), so it includes runs played before the mod was installed.
-- **Best ever** and **Recent runs** come from the floors the mod sees you enter in Ultimate Rampage. They are saved on every floor in `records.json`, in the mod's data folder.
-- The board is the game's own town popup and buttons, from `db_UI_town.swf`, with its fonts and icons.
-- All eight heroes are shown, including Pyromancer and Dragon Knight.
-- The board fits the current window and stays centered when it is resized.
+- **Best ever** and **Recent runs** come from the floors the mod sees you enter in Ultimate Rampage. They are saved in the mod's data folder, the records in `records.json` and the runs in `runs.json`. The board's own choices are in `board.json`.
+- **Compare** uses the clipboard only when you press COPY MINE or PASTE FRIEND.
+- The board is the game's own town popup and buttons, with its fonts and icons, loaded from the game.
+- Nothing runs between clicks. The board, its pictures and the list of runs are let go when it closes.
 
 It reaches the game's own classes (popups, account scores), so it is an `extends` mod: a DRH update may break it.
+
+## Credits
+
+Made by THEYAKUZI. RB7 helps to maintain it.
