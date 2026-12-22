@@ -14,6 +14,7 @@ import mods.api.settings.Flag;
 import mods.api.settings.KeyAction;
 import openfl.display.MovieClip;
 import openfl.display.Sprite;
+import openfl.events.DataEvent;
 import openfl.ui.Keyboard;
 import stateMachine.mainStateMachine.RunState;
 import town.HomeState;
@@ -27,6 +28,9 @@ import town.HomeState;
 class Main extends Mod {
 	/** The Ultimate Rampage maps' constants all start so. */
 	static inline final ULTIMATE = "INFINITE_";
+
+	/** Dungeon Replay Cinema's event: "start" before it plays a recorded dungeon, "end" after it. */
+	static inline final REPLAY = "DUNGEON_REPLAY_CINEMA_STATE";
 
 	/** Under the home screen's options button, at its scale, in that screen's units. */
 	static inline final BUTTON_X = 1861.0;
@@ -59,6 +63,11 @@ class Main extends Mod {
 	var atHome:Bool = false;
 
 	var inRun:Bool = false;
+
+	/** A recorded dungeon plays: its floors are no run. */
+	var replaying:Bool = false;
+
+	var onReplay:DataEvent->Void;
 
 	/** Off: no button in dungeons, only in town. */
 	var dungeonButton:Flag;
@@ -97,7 +106,12 @@ class Main extends Mod {
 
 	override public function ready(ctx:Context):Void {
 		facade = ctx.core.facade;
-		art = new RecArt(facade, ctx.resources, function() {
+		onReplay = function(event:DataEvent) {
+			replaying = event.data == "start";
+			ctx.log(replaying ? "replay on: its floors are not recorded" : "replay over");
+		};
+		facade.eventManager.addEventListener(REPLAY, onReplay);
+		art = new RecArt(facade, function() {
 			if (atHome || (inRun && dungeonButton.value))
 				showButton();
 		});
@@ -108,10 +122,14 @@ class Main extends Mod {
 		hideButton();
 		if (art != null)
 			art.destroy();
+		if (facade != null)
+			facade.eventManager.removeEventListener(REPLAY, onReplay);
 	}
 
 	/** Each floor of an Ultimate Rampage run, with the hero played. */
 	function floorEntered(floor:Floor):Void {
+		if (replaying)
+			return;
 		var account = ctx.state.account;
 		if (account == null || !StringTools.startsWith(floor.map, ULTIMATE))
 			return;

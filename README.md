@@ -17,6 +17,11 @@ Click a hero or a map to show only that one, and hold **Ctrl** to choose more th
 
 ## Changelog
 
+### 0.2.1
+
+- The maps' pictures now come from the game's own world map.
+- Runs replayed with Dungeon Replay Cinema are no longer saved in Recent Runs.
+
 ### 0.2.0
 
 - New COMPARE tab, with your week next to a friend's.
@@ -41,7 +46,7 @@ Click a hero or a map to show only that one, and hold **Ctrl** to choose more th
 - **Best ever** and **Recent runs** come from the floors the mod sees you enter in Ultimate Rampage. They are saved in the mod's data folder, the records in `records.json` and the runs in `runs.json`. The board's own choices are in `board.json`.
 - **Compare** uses the clipboard only when you press COPY MINE or PASTE FRIEND.
 - The board is the game's own town popup and buttons, with its fonts and icons, loaded from the game.
-- Nothing runs between clicks. The board, its pictures and the list of runs are let go when it closes.
+- Nothing runs between clicks. The board, its icons and the list of runs are let go when it closes.
 
 It reaches the game's own classes (popups, account scores), so it is an `extends` mod: a DRH update may break it.
 

@@ -45,6 +45,21 @@ class RecArt {
 
 	static inline final CUP_PIXELS = 64;
 
+	/** The campaign boss of each of RecData.MAPS: its icon on the world map stands for the map. The Ruins have none. */
+	static var BOSSES:Array<String> = [
+		"ARENA_BOSS_2", "CATACOMBS_BOSS", "PRISON_BOSS", "ICE_CAVES_BOSS", "NORDIC_VILLAGE_BOSS", "TEMPLE_BOSS", "DINO_BOSS", "", "TRIBAL_BOSS"
+	];
+
+	/** The pyramid of the Ruins on the world map's own picture: its centre and the side of the square around it. */
+	static inline final PYRAMID_X = 9546.0;
+
+	static inline final PYRAMID_Y = 820.0;
+
+	static inline final PYRAMID_SIDE = 165.0;
+
+	/** A map's picture, twice the largest size it shows at. */
+	static inline final PICTURE_PIXELS = 84;
+
 	/** The shop's panel for a tab bought out, in the town swf: its orange crown marks an Ultimate Rampage map's last floor. */
 	static inline final CROWN_PANEL = "shop_offer_inventory_empty";
 
@@ -78,16 +93,12 @@ class RecArt {
 	/** The world map's trophy, drawn once; null until the map's swf is in, or if it has none. */
 	var cup:Null<BitmapData>;
 
-	/** The mod's own pictures of the maps, by RecData.MAPS' order; only while a board shows them. */
+	/** The maps' pictures, by RecData.MAPS' order, drawn once from the world map; null until its swf is in. */
 	var mapPictures:Null<Array<Null<BitmapData>>>;
 
-	/** The mod's Resources folder. */
-	var resources:String;
-
 	/** Runs `loaded` once the town art and the chest are in. */
-	public function new(facade:DBFacade, resources:String, loaded:Void->Void) {
+	public function new(facade:DBFacade, loaded:Void->Void) {
 		this.facade = facade;
-		this.resources = resources;
 		loader = new AssetLoadingComponent(facade);
 		loader.getSwfAsset(DBFacade.buildFullDownloadPath(TOWN_SWF), function(asset:SwfAsset) {
 			var sample = create(asset, "popup");
@@ -227,6 +238,8 @@ class RecArt {
 	/** The golden trophy of a map node of the world map (its `defeated` clip's last part), drawn once. */
 	function makeCup(map:SwfAsset):Void {
 		var world = create(map, WORLD_MAP);
+		if (world != null)
+			makeMapPictures(world);
 		var art = world == null ? null : defeatedTrophy(world, 0);
 		if (art == null)
 			return;
@@ -238,6 +251,68 @@ class RecArt {
 		matrix.scale(scale, scale);
 		matrix.translate(CUP_PIXELS / 2, CUP_PIXELS / 2);
 		cup.draw(art, matrix, null, null, null, true);
+	}
+
+	/** Each map's picture, from the world map: its boss's icon, and for the Ruins the pyramid of the map itself. */
+	function makeMapPictures(world:MovieClip):Void {
+		var ground:Null<DisplayObjectContainer> = cast world.getChildByName("worldmap");
+		if (ground == null)
+			return;
+		mapPictures = [];
+		for (boss in BOSSES) {
+			var node = boss == "" ? null : named(ground, boss, 0);
+			var unlocked:Null<DisplayObjectContainer> = node == null ? null : cast node.getChildByName("unlocked");
+			if (unlocked != null) {
+				var icon = unlocked.getChildAt(0);
+				var box = icon.getBounds(icon);
+				mapPictures.push(picture(icon, box.x + box.width / 2, box.y + box.height / 2, Math.max(box.width, box.height)));
+			} else
+				mapPictures.push(boss == "" ? round(picture(ground.getChildAt(0), PYRAMID_X, PYRAMID_Y, PYRAMID_SIDE)) : null);
+		}
+	}
+
+	/** The clip called `name` in `box`: the world map keeps its nodes by region. */
+	static function named(box:DisplayObjectContainer, name:String, depth:Int):Null<DisplayObjectContainer> {
+		var found = box.getChildByName(name);
+		if (found != null)
+			return cast found;
+		if (depth < 2)
+			for (i in 0...box.numChildren)
+				if (Std.isOfType(box.getChildAt(i), DisplayObjectContainer)) {
+					var inside = named(cast box.getChildAt(i), name, depth + 1);
+					if (inside != null)
+						return inside;
+				}
+		return null;
+	}
+
+	/** A `side` square of `art` around a point, as an image: drawn four times larger, then halved twice, to stay sharp. */
+	static function picture(art:DisplayObject, x:Float, y:Float, side:Float):BitmapData {
+		var pixels = PICTURE_PIXELS * 4;
+		var image = new BitmapData(pixels, pixels, true, 0);
+		var scale = pixels / side;
+		image.draw(art, new Matrix(scale, 0, 0, scale, pixels / 2 - x * scale, pixels / 2 - y * scale), null, null, null, true);
+		while (pixels > PICTURE_PIXELS) {
+			pixels = pixels >> 1;
+			var half = new BitmapData(pixels, pixels, true, 0);
+			half.draw(image, new Matrix(0.5, 0, 0, 0.5), null, null, null, true);
+			image.dispose();
+			image = half;
+		}
+		return image;
+	}
+
+	/** Cut to a disc with a dark edge, as the bosses' icons have. */
+	static function round(image:BitmapData):BitmapData {
+		var disc = new Sprite();
+		disc.graphics.lineStyle(4, 0x2A1406);
+		disc.graphics.beginBitmapFill(image, null, false, true);
+		disc.graphics.drawCircle(image.width / 2, image.height / 2, image.width / 2 - 3);
+		disc.graphics.endFill();
+		var out = new BitmapData(image.width, image.height, true, 0);
+		out.draw(disc, null, null, null, null, true);
+		image.dispose();
+		return out;
 	}
 
 	static function defeatedTrophy(node:DisplayObject, depth:Int):Null<DisplayObject> {
@@ -415,12 +490,10 @@ class RecArt {
 
 	/**
 	 * The picture of an Ultimate Rampage map (`m` in RecData.MAPS), in a `size` square from the top left of
-	 * `into`; false when its file cannot be read. The files are read once per board, let go when it closes.
+	 * `into`; false until the world map's swf is in.
 	 */
 	public function mapPicture(m:Int, size:Float, into:Sprite):Bool {
-		if (mapPictures == null)
-			mapPictures = [for (map in RecData.MAPS) BitmapData.fromFile(resources + "/maps/" + map + ".png")];
-		var picture = mapPictures[m];
+		var picture = mapPictures == null ? null : mapPictures[m];
 		if (picture == null)
 			return false;
 		var image = new Bitmap(picture, PixelSnapping.AUTO, true);
@@ -429,13 +502,8 @@ class RecArt {
 		return true;
 	}
 
-	/** Lets go of the map pictures and the loadout and kill switch art, once the board that showed it closes. */
+	/** Lets go of the loadout and kill switch art, once the board that showed it closes. */
 	public function releaseIcons():Void {
-		if (mapPictures != null)
-			for (picture in mapPictures)
-				if (picture != null)
-					picture.dispose();
-		mapPictures = null;
 		if (iconLoader != null)
 			iconLoader.destroy();
 		iconLoader = null;
@@ -446,6 +514,11 @@ class RecArt {
 		if (cup != null)
 			cup.dispose();
 		cup = null;
+		if (mapPictures != null)
+			for (picture in mapPictures)
+				if (picture != null)
+					picture.dispose();
+		mapPictures = null;
 		loader.destroy();
 	}
 }
