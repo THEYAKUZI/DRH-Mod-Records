@@ -266,7 +266,7 @@ class RecUi {
 	public function goalIcon(goal:Int, size:Float, into:Sprite, earned:Bool):Void {
 		into.mouseEnabled = into.mouseChildren = false;
 		if (goal == 0) {
-			art.chest(size, into, earned, false);
+			art.chest(size, into, earned);
 			return;
 		}
 		if (goal == 1)

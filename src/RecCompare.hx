@@ -7,9 +7,6 @@ import openfl.text.TextFormatAlign;
 
 /** COMPARE: your week beside a friend's, which the friend copies as text and you paste. */
 class RecCompare {
-	/** The longest clipboard text read as a friend's records. */
-	static inline final PASTE_LIMIT = 4000;
-
 	/** A friend's week, by board column then map, as last pasted (kept in the prefs until RESET); null before. */
 	var friend:Null<Array<Array<Int>>>;
 
@@ -257,54 +254,24 @@ class RecCompare {
 		setStatus(Clip.write(text) ? "COPIED: SEND IT TO A FRIEND" : "COULD NOT COPY");
 	}
 
-	/** A friend's week from the clipboard, checked, then kept in the prefs until RESET or the next paste. */
+	/** A friend's week from the clipboard, read by RecPaste alone, then kept in the prefs until RESET or the next paste. */
 	function pasteFriend():Void {
 		var text = Clip.read();
 		if (text == null || StringTools.trim(text) == "") {
 			setStatus("THE CLIPBOARD HAS NO TEXT");
 			return;
 		}
-		if (text.length > PASTE_LIMIT) {
+		var paste = RecPaste.read(text);
+		if (paste == null) {
 			setStatus("NOT ULTIMATE RECORDS TEXT");
 			return;
 		}
-		var floors:Null<Array<Array<Int>>> = null;
-		var old = false;
-		var ends = 0.0;
-		try {
-			var data:Dynamic = Json.parse(text);
-			if (data != null && data.mod == "ultimate_records" && Std.isOfType(data.heroes, Array) && data.week != null) {
-				var heroes:Array<Dynamic> = data.heroes;
-				floors = [for (h in 0...RecData.HERO_IDS.length) [for (m in 0...RecData.MAPS.length) -1]];
-				for (m in 0...RecData.MAPS.length) {
-					var value:Dynamic = Reflect.field(data.week, RecData.MAPS[m]);
-					if (!Std.isOfType(value, Array))
-						continue;
-					var list:Array<Dynamic> = value;
-					for (i in 0...Std.int(Math.min(list.length, heroes.length))) {
-						var h = RecData.HERO_CONSTANTS.indexOf(Std.string(heroes[i]));
-						var floor = Std.parseInt(Std.string(list[i]));
-						if (h >= 0 && floor != null)
-							floors[h][m] = floor < -1 ? -1 : floor > RecData.MAX_FLOOR ? RecData.MAX_FLOOR : floor;
-					}
-				}
-				ends = Std.parseFloat(Std.string(data.weekEnds));
-				if (Math.isNaN(ends))
-					ends = 0;
-				old = ends > 0 && ends < Date.now().getTime();
-			}
-		} catch (error:Dynamic) {
-			floors = null;
-		}
-		if (floors == null) {
-			setStatus("NOT ULTIMATE RECORDS TEXT");
-			return;
-		}
-		friend = floors;
-		prefs.friend = floors;
-		prefs.friendWeekEnds = ends;
+		friend = paste.floors;
+		prefs.friend = paste.floors;
+		prefs.friendWeekEnds = paste.weekEnds;
 		prefs.save();
-		status = old ? "PASTED, BUT FROM AN OLDER WEEK" : "FRIEND'S RECORDS PASTED AND SAVED";
+		status = paste.weekEnds > 0
+			&& paste.weekEnds < Date.now().getTime() ? "PASTED, BUT FROM AN OLDER WEEK" : "FRIEND'S RECORDS PASTED AND SAVED";
 		redraw();
 	}
 

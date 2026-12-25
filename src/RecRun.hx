@@ -8,6 +8,13 @@ class RecRun {
 	/** An Ultimate Rampage run's kill switches at most. */
 	public static inline final MAX_KILL_SWITCHES = 4;
 
+	/** What a saved run can hold at most, far above what the game gives: game ids, floors, weapons or consumables. */
+	static inline final MAX_ID = 9999999;
+
+	static inline final MAX_FLOOR = 999;
+
+	static inline final MAX_KIT = 8;
+
 	public var map:String;
 
 	/** GameMaster hero id. */
@@ -55,42 +62,47 @@ class RecRun {
 		this.time = time;
 	}
 
-	/** A saved run; one saved before runs kept their loadout has none. */
-	public static function read(data:Dynamic):RecRun {
-		var time:Float = data.time;
-		var run = new RecRun(Std.string(data.map), Std.int(data.hero), Std.int(data.floor), time);
+	/** A saved run, null when it is none; one saved before runs kept their loadout has none. */
+	public static function read(data:Dynamic):Null<RecRun> {
+		if (!RecFile.isGroup(data) || !RecFile.isMap(data.map))
+			return null;
+		var hero = RecFile.whole(data.hero, 1, MAX_ID, 0);
+		var floor = RecFile.whole(data.floor, 1, MAX_FLOOR, 0);
+		var time = moment(data.time);
+		if (hero == 0 || floor == 0 || time == 0)
+			return null;
+		var run = new RecRun(data.map, hero, floor, time);
 		run.start = moment(data.start);
 		run.end = moment(data.end);
-		var uids = list(data.weaponUids);
-		var names = list(data.weapons);
-		var colors = list(data.colors);
+		var uids = RecFile.list(data.weaponUids, MAX_KIT);
+		var names = RecFile.list(data.weapons, MAX_KIT);
+		var colors = RecFile.list(data.colors, MAX_KIT);
 		if (uids.length == names.length && names.length == colors.length)
 			for (i in 0...names.length) {
-				var uid = Std.parseFloat(Std.string(uids[i]));
-				run.weaponUids.push(Math.isNaN(uid) ? 0 : uid);
-				run.weapons.push(Std.string(names[i]));
-				run.colors.push(number(colors[i], 0xFFFFFF));
+				run.weaponUids.push(RecFile.number(uids[i], 0, 1e15, 0));
+				run.weapons.push(RecFile.name(names[i]));
+				run.colors.push(RecFile.whole(colors[i], 0, 0xFFFFFF, 0xFFFFFF));
 			}
-		run.petId = number(data.petId, 0);
-		if (run.petId > 0 && data.pet != null)
-			run.pet = Std.string(data.pet);
-		var ids = list(data.itemIds);
-		var counts = list(data.counts);
-		var items = list(data.items);
+		run.petId = RecFile.whole(data.petId, 0, MAX_ID, 0);
+		if (run.petId > 0)
+			run.pet = RecFile.name(data.pet);
+		var ids = RecFile.list(data.itemIds, MAX_KIT);
+		var counts = RecFile.list(data.counts, MAX_KIT);
+		var items = RecFile.list(data.items, MAX_KIT);
 		if (ids.length == counts.length && counts.length == items.length)
 			for (i in 0...ids.length) {
-				run.itemIds.push(number(ids[i], 0));
-				run.counts.push(number(counts[i], 1));
-				run.items.push(Std.string(items[i]));
+				run.itemIds.push(RecFile.whole(ids[i], 0, MAX_ID, 0));
+				run.counts.push(RecFile.whole(counts[i], 0, 99999, 1));
+				run.items.push(RecFile.name(items[i]));
 			}
-		var switches = list(data.killSwitches);
-		var starts = list(data.killSwitchFloors);
+		var starts = RecFile.list(data.killSwitchFloors, MAX_KILL_SWITCHES);
+		var switches = RecFile.list(data.killSwitches, MAX_KILL_SWITCHES);
 		for (i in 0...switches.length) {
-			var n = number(switches[i], 0);
-			if (n > 0 && run.killSwitches.length < MAX_KILL_SWITCHES) {
-				run.killSwitches.push(n);
-				run.killSwitchFloors.push(i < starts.length ? number(starts[i], 0) : 0);
-			}
+			var id = RecFile.whole(switches[i], 1, MAX_ID, 0);
+			if (id == 0)
+				continue;
+			run.killSwitches.push(id);
+			run.killSwitchFloors.push(i < starts.length ? RecFile.whole(starts[i], 0, MAX_FLOOR, 0) : 0);
 		}
 		return run;
 	}
@@ -123,21 +135,8 @@ class RecRun {
 		};
 	}
 
-	static function list(value:Dynamic):Array<Dynamic> {
-		if (!Std.isOfType(value, Array))
-			return [];
-		var out:Array<Dynamic> = value;
-		return out;
-	}
-
-	/** A saved time in milliseconds; 0 when missing or not a number. */
+	/** A saved time in milliseconds; 0 when missing or no time. */
 	static function moment(value:Dynamic):Float {
-		var n = Std.parseFloat(Std.string(value));
-		return Math.isNaN(n) || n < 0 ? 0 : n;
-	}
-
-	static function number(value:Dynamic, otherwise:Int):Int {
-		var n = Std.parseInt(Std.string(value));
-		return n == null ? otherwise : n;
+		return RecFile.number(value, 0, 1e14, 0);
 	}
 }

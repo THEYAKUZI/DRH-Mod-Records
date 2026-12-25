@@ -246,7 +246,7 @@ class RecPopup {
 		title.width = RecUi.W * 0.7;
 		title.height = 42;
 		title.x = RecUi.CX - title.width / 2;
-		title.y = banner.y - 17;
+		title.y = banner.y - 13;
 		title.text = "ULTIMATE RECORDS";
 		title.mouseEnabled = false;
 

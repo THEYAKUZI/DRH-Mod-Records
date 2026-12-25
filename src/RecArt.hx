@@ -11,6 +11,7 @@ import gameMasterDictionary.GMNpc;
 import gameMasterDictionary.GMOffer;
 import gameMasterDictionary.GMSkin;
 import gameMasterDictionary.GMStackable;
+import mods.api.Dictionaries;
 import openfl.display.Bitmap;
 import openfl.display.BitmapData;
 import openfl.display.DisplayObject;
@@ -26,7 +27,7 @@ import openfl.text.TextFormat;
 import openfl.text.TextFormatAlign;
 
 /**
- * The game's art the board is made of: the town popup, tab and round button, the hero and chest icons,
+ * The game's art the board is made of: the town popup and tab, the hero and chest icons,
  * and the popup's two fonts (its title's comic one, its message's bold one).
  */
 class RecArt {
@@ -135,11 +136,6 @@ class RecArt {
 		return create(town, "pagination_fm");
 	}
 
-	/** The round button of the town's options. */
-	public function roundButton():MovieClip {
-		return create(town, "options_panel_button");
-	}
-
 	/** The game's prompt button, used for the tabs. */
 	public function tab():MovieClip {
 		return create(town, "UI_prompt_button_extended");
@@ -187,10 +183,10 @@ class RecArt {
 	/**
 	 * The legendary chest, in a `size` square centred on `into`'s origin, greyed when not `earned`. Its
 	 * symbol is a shine looping over the chest through masks, and holds more art beside it, so it is
-	 * scaled on the chest's own box and clipped to it. Unless `animated`, it stays on its first frame
-	 * and is drawn once into a cached image: the board shows dozens, which would all redraw every frame.
+	 * scaled on the chest's own box and clipped to it. It stays on its first frame and is drawn once into a
+	 * cached image: the board shows dozens, which would all redraw every frame.
 	 */
-	public function chest(size:Float, into:Sprite, earned:Bool, animated:Bool):Void {
+	public function chest(size:Float, into:Sprite, earned:Bool):Void {
 		var clip = create(items, CHEST);
 		if (clip == null)
 			return;
@@ -204,10 +200,23 @@ class RecArt {
 		clip.mask = clipMask;
 		if (!earned)
 			grey(into);
-		if (!animated) {
-			still(clip);
-			into.cacheAsBitmap = true;
-		}
+		still(clip);
+		into.cacheAsBitmap = true;
+	}
+
+	/**
+	 * The same chest as one flat image, for the round button: the game sets every clip inside its buttons
+	 * playing, still or not, and the shine would run over it.
+	 */
+	public function flatChest(size:Float, into:Sprite):Void {
+		var clip = create(items, CHEST);
+		if (clip == null)
+			return;
+		still(clip);
+		var image = new Bitmap(picture(clip, 0, 0, CHEST_BOX), PixelSnapping.AUTO, true);
+		image.width = image.height = size;
+		image.x = image.y = -size / 2;
+		into.addChild(image);
 	}
 
 	/** The game's small pile of gems, fitted in a `size` square centred on `into`, drawn once into an image. */
@@ -387,7 +396,7 @@ class RecArt {
 		if (gm == null)
 			return null;
 		if (kind == 0) {
-			var npc:GMNpc = cast gm.npcById.itemFor(id);
+			var npc:GMNpc = cast Dictionaries.get(gm.npcById, id);
 			if (npc == null)
 				return null;
 			return [
@@ -398,7 +407,7 @@ class RecArt {
 			];
 		}
 		if (kind == 2) {
-			var modifier:GMDungeonModifier = cast gm.dungeonModifierById.itemFor(id);
+			var modifier:GMDungeonModifier = cast Dictionaries.get(gm.dungeonModifierById, id);
 			if (modifier == null)
 				return null;
 			return [
@@ -408,7 +417,7 @@ class RecArt {
 				modifier.IconName
 			];
 		}
-		var stack:GMStackable = cast gm.stackableById.itemFor(id);
+		var stack:GMStackable = cast Dictionaries.get(gm.stackableById, id);
 		if (stack == null)
 			return null;
 		return [

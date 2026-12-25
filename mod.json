@@ -2,9 +2,9 @@
   "id": "ultimate_records",
   "name": "Ultimate Records",
   "description": "Your best Ultimate Rampage floor for every hero on every map, this week and ever, and the legendary chests left.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": "THEYAKUZI",
-  "api": "1.7.1",
+  "api": "1.8",
   "drh": "21",
   "entry": "Main",
   "uses": ["extends"]

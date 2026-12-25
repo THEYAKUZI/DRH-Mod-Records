@@ -1,8 +1,6 @@
 package mods.ultimate_records;
 
-import haxe.Json;
-import sys.FileSystem;
-import sys.io.File;
+import mods.api.Context;
 
 /**
  * The board's choices, kept in the mod's data folder so it opens the same way next time: the last tab,
@@ -10,7 +8,10 @@ import sys.io.File;
  * changes.
  */
 class RecPrefs {
-	static inline final FILE = "board.json";
+	static inline final FILE = "board";
+
+	/** Its size at most, in bytes, far above what the mod writes. */
+	static inline final SIZE = 20000;
 
 	/** The tab the board opens on: the last one shown. */
 	public var tab:Int = 0;
@@ -41,78 +42,53 @@ class RecPrefs {
 	/** When the pasted week ends, in milliseconds since 1970 (0 unknown). */
 	public var friendWeekEnds:Float = 0;
 
-	var path:String;
+	var ctx:Context;
 
-	var log:String->Void;
-
-	public function new(folder:String, log:String->Void) {
-		path = folder + "/" + FILE;
-		this.log = log;
-		try {
-			if (FileSystem.exists(path)) {
-				var saved:Dynamic = Json.parse(File.getContent(path));
-				tab = choice(saved.tab, 3);
-				view = choice(saved.view, 5);
-				mode = choice(saved.mode, 5);
-				best = choice(saved.best, 1);
-				recent = choice(saved.recent, 1);
-				oldest = saved.oldest == true;
-				lastWeek = saved.lastWeek == true;
-				full = saved.full == true;
-				friend = floors(saved.friend);
-				var ends = Std.parseFloat(Std.string(saved.friendWeekEnds));
-				friendWeekEnds = friend == null || Math.isNaN(ends) ? 0 : ends;
-			}
-		} catch (error:Dynamic) {
-			log(FILE + " unreadable, the board opens as new: " + error);
-		}
+	public function new(ctx:Context) {
+		this.ctx = ctx;
+		var saved = RecFile.load(ctx, FILE, SIZE);
+		if (saved == null)
+			return;
+		// A choice out of its range is the first one.
+		tab = RecFile.whole(saved.tab, 0, 3, 0);
+		view = RecFile.whole(saved.view, 0, 5, 0);
+		mode = RecFile.whole(saved.mode, 0, 5, 0);
+		best = RecFile.whole(saved.best, 0, 1, 0);
+		recent = RecFile.whole(saved.recent, 0, 1, 0);
+		oldest = saved.oldest == true;
+		lastWeek = saved.lastWeek == true;
+		full = saved.full == true;
+		friend = floors(saved.friend);
+		if (friend != null)
+			friendWeekEnds = RecFile.number(saved.friendWeekEnds, 0, 1e14, 0);
 	}
 
 	public function save():Void {
-		try {
-			File.saveContent(path, Json.stringify({
-				tab: tab,
-				view: view,
-				mode: mode,
-				best: best,
-				recent: recent,
-				oldest: oldest,
-				lastWeek: lastWeek,
-				full: full,
-				friend: friend,
-				friendWeekEnds: friendWeekEnds
-			}));
-		} catch (error:Dynamic) {
-			log("could not save " + FILE + ": " + error);
-		}
+		ctx.save(FILE, {
+			tab: tab,
+			view: view,
+			mode: mode,
+			best: best,
+			recent: recent,
+			oldest: oldest,
+			lastWeek: lastWeek,
+			full: full,
+			friend: friend,
+			friendWeekEnds: friendWeekEnds
+		});
 	}
 
-	/** A saved choice from 0 to `last`, 0 when missing or out of range. */
-	static function choice(value:Dynamic, last:Int):Int {
-		var n = Std.parseInt(Std.string(value));
-		return n == null || n < 0 || n > last ? 0 : n;
-	}
-
-	/** Saved floors, kept only with the board's shape, each clamped to -1 (unowned) to the last floor. */
+	/** Saved floors, kept only with the board's shape, each from -1 (unowned) to the last floor. */
 	static function floors(value:Dynamic):Null<Array<Array<Int>>> {
-		if (!Std.isOfType(value, Array))
-			return null;
-		var columns:Array<Dynamic> = value;
+		var columns = RecFile.list(value, 99);
 		if (columns.length != RecData.HERO_IDS.length)
 			return null;
 		var result:Array<Array<Int>> = [];
 		for (column in columns) {
-			if (!Std.isOfType(column, Array))
-				return null;
-			var cells:Array<Dynamic> = column;
+			var cells = RecFile.list(column, 99);
 			if (cells.length != RecData.MAPS.length)
 				return null;
-			result.push([
-				for (cell in cells) {
-					var n = Std.parseInt(Std.string(cell));
-					n == null || n < -1 ? -1 : n > RecData.MAX_FLOOR ? RecData.MAX_FLOOR : n;
-				}
-			]);
+			result.push([for (cell in cells) RecFile.whole(cell, -1, RecData.MAX_FLOOR, -1)]);
 		}
 		return result;
 	}

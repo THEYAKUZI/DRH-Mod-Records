@@ -239,7 +239,7 @@ class RecTables {
 	function rewards(y:Float):Void {
 		var x = ui.left() + 8;
 		var icon = new Sprite();
-		ui.art.chest(RecUi.SMALL_CHEST, icon, true, false);
+		ui.art.chest(RecUi.SMALL_CHEST, icon, true);
 		x = reward(icon, "LEGENDARY CHEST: FINISH FLOOR " + RecData.LEGENDARY_FLOOR, x, y);
 		icon = new Sprite();
 		ui.art.gems(RecUi.SMALL_CHEST, icon);

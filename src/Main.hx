@@ -2,28 +2,27 @@ package mods.ultimate_records;
 
 import brain.stateMachine.State;
 import brain.stateMachine.StateMachine;
-import brain.uI.UIButton;
-import dBGlobals.DBGlobal;
 import facade.DBFacade;
 import gameMasterDictionary.GMInfiniteDungeon;
 import gameMasterDictionary.GMMapNode;
 import mods.api.Context;
+import mods.api.Dictionaries;
+import mods.api.MenuButton;
 import mods.api.Mod;
 import mods.api.dungeon.Floor;
-import mods.api.settings.Flag;
 import mods.api.settings.KeyAction;
-import openfl.display.MovieClip;
 import openfl.display.Sprite;
 import openfl.events.DataEvent;
 import openfl.ui.Keyboard;
 import stateMachine.mainStateMachine.RunState;
+import stateMachine.mainStateMachine.TownState;
 import town.HomeState;
 
 /**
  * Ultimate Records: a board in town with each hero's floor on each Ultimate Rampage map, this week
  * (the game's own weekly scores), beside a friend's, and ever (kept by this mod from its runs), and the
- * runs of this week and last week. It opens from a round button under the options button of the town's home screen, and in dungeons too
- * unless the Dungeon button setting is off.
+ * runs of this week and last week. It opens with its key or from the api's round button, which the player
+ * keeps in town, in dungeons, in both or in neither.
  */
 class Main extends Mod {
 	/** The Ultimate Rampage maps' constants all start so. */
@@ -32,17 +31,8 @@ class Main extends Mod {
 	/** Dungeon Replay Cinema's event: "start" before it plays a recorded dungeon, "end" after it. */
 	static inline final REPLAY = "DUNGEON_REPLAY_CINEMA_STATE";
 
-	/** Under the home screen's options button, at its scale, in that screen's units. */
-	static inline final BUTTON_X = 1861.0;
-
-	static inline final BUTTON_Y = 236.0;
-
-	static inline final BUTTON_SCALE = 1.19;
-
+	/** The chest on the round button, which has room for 40 by 40. */
 	static inline final CHEST_SIZE = 40.0;
-
-	/** The town screens' layer. */
-	static inline final TOWN_LAYER = 50;
 
 	var ctx:Context;
 
@@ -56,48 +46,34 @@ class Main extends Mod {
 
 	var board:Null<RecPopup>;
 
-	var button:Null<UIButton>;
+	var button:MenuButton;
 
-	var buttonClip:Null<MovieClip>;
-
-	var atHome:Bool = false;
-
-	var inRun:Bool = false;
+	/** On the town's home screen or in a dungeon: where the board opens. */
+	var here:Bool = false;
 
 	/** A recorded dungeon plays: its floors are no run. */
 	var replaying:Bool = false;
 
 	var onReplay:DataEvent->Void;
 
-	/** Off: no button in dungeons, only in town. */
-	var dungeonButton:Flag;
-
 	/** Opens or closes the board; the help page names its key. */
 	var boardKey:KeyAction;
 
 	override public function init(ctx:Context):Void {
 		this.ctx = ctx;
-		dungeonButton = ctx.settings.flag("dungeon_button", "Dungeon button", "Show the board's button in dungeons too.", true);
-		dungeonButton.onChange(function(on) {
-			if (!inRun)
-				return;
-			if (on)
-				showButton();
-			else {
-				closeBoard();
-				hideButton();
-			}
-		});
-		// U opens or closes the board wherever its button shows; the player can rebind it under CONTROLS.
+		// Without a picture it does not show: that comes with the game's art.
+		button = ctx.menuButton(null, [MenuButton.TOWN, MenuButton.DUNGEONS]);
+		button.onPress(openBoard);
+		// U opens or closes the board, with the button hidden too; the player can rebind it under CONTROLS.
 		boardKey = ctx.keys.action("board", "Records board", "Opens or closes the records board.", Keyboard.U);
 		boardKey.onPress(function() {
 			if (board != null)
 				closeBoard();
-			else if (buttonClip != null)
+			else if (here)
 				openBoard();
 		});
-		store = new RecStore(ctx.data, ctx.log);
-		prefs = new RecPrefs(ctx.data, ctx.log);
+		store = new RecStore(ctx);
+		prefs = new RecPrefs(ctx);
 		ctx.onFloorEnter(floorEntered);
 		ctx.onTownEnter(store.finish);
 		ctx.core.onStateEnter(stateEntered);
@@ -112,14 +88,12 @@ class Main extends Mod {
 		};
 		facade.eventManager.addEventListener(REPLAY, onReplay);
 		art = new RecArt(facade, function() {
-			if (atHome || (inRun && dungeonButton.value))
-				showButton();
+			button.icon = function(into:Sprite) art.flatChest(CHEST_SIZE, into);
 		});
 	}
 
 	override public function dispose():Void {
 		closeBoard();
-		hideButton();
 		if (art != null)
 			art.destroy();
 		if (facade != null)
@@ -178,8 +152,9 @@ class Main extends Mod {
 			var detail = facade.getInfiniteDungeonDetailForNodeId(nodeId);
 			if (detail == null || detail.modifiers == null)
 				return;
-			var node:GMMapNode = cast facade.gameMaster.mapNodeById.itemFor(nodeId);
-			var dungeon:GMInfiniteDungeon = node == null ? null : cast facade.gameMaster.infiniteDungeonsByConstant.itemFor(node.InfiniteDungeon);
+			var node:GMMapNode = cast Dictionaries.get(facade.gameMaster.mapNodeById, nodeId);
+			var dungeon:GMInfiniteDungeon = node == null ? null : cast Dictionaries.get(facade.gameMaster.infiniteDungeonsByConstant,
+				node.InfiniteDungeon);
 			for (i in 0...detail.modifiers.length) {
 				if (ids.length == RecRun.MAX_KILL_SWITCHES)
 					break;
@@ -199,60 +174,21 @@ class Main extends Mod {
 		store.killSwitches(ids, starts);
 	}
 
+	/** Fires for every monster's state too: two class checks, nothing else. */
 	function stateEntered(machine:StateMachine, state:State):Void {
-		var home = Std.isOfType(state, HomeState);
-		if (!home && !Std.isOfType(state, RunState))
+		if (!Std.isOfType(state, HomeState) && !Std.isOfType(state, RunState))
 			return;
-		// Going from home straight into a run (party, matchmaking) does not exit the home screen: drop its
-		// button and board here, or the old button stays and the next town's art covers it.
+		// Going from home straight into a run (party, matchmaking) does not exit the home screen.
 		closeBoard(true);
-		hideButton();
-		atHome = home;
-		inRun = !home;
-		if (home || dungeonButton.value)
-			showButton();
+		here = true;
 	}
 
 	function stateExited(machine:StateMachine, state:State):Void {
-		if (Std.isOfType(state, HomeState) || Std.isOfType(state, RunState)) {
-			atHome = false;
-			inRun = false;
+		// Leaving the town from its home screen exits the town alone, up to DRH 21.
+		if (Std.isOfType(state, HomeState) || Std.isOfType(state, TownState) || Std.isOfType(state, RunState)) {
+			here = false;
 			closeBoard(true);
-			hideButton();
 		}
-	}
-
-	/** The options button's round frame, its gear swapped for the legendary chest. */
-	function showButton():Void {
-		if (buttonClip != null || art == null || !art.ready || facade == null)
-			return;
-		var clip = art.roundButton();
-		var up:MovieClip = cast clip.getChildByName("up");
-		if (up != null) {
-			// The gear is drawn last, over the frame and its gold ring.
-			if (up.numChildren > 2)
-				up.getChildAt(up.numChildren - 1).visible = false;
-			var chest = new Sprite();
-			art.chest(CHEST_SIZE, chest, true, true);
-			up.addChild(chest);
-		}
-		clip.x = BUTTON_X;
-		clip.y = BUTTON_Y;
-		clip.scaleX = clip.scaleY = BUTTON_SCALE;
-		facade.sceneGraphManager.addChild(clip, TOWN_LAYER);
-		buttonClip = clip;
-		button = new UIButton(facade, clip);
-		button.rolloverFilter = DBGlobal.UI_ROLLOVER_FILTER;
-		button.releaseCallback = openBoard;
-	}
-
-	function hideButton():Void {
-		if (button != null)
-			button.destroy();
-		if (buttonClip != null && facade != null)
-			facade.sceneGraphManager.removeChild(buttonClip);
-		button = null;
-		buttonClip = null;
 	}
 
 	function openBoard():Void {
